@@ -1,3 +1,8 @@
+# Nome progetto fisso: il volume si chiama sempre todoist-notion-2-sync-way_sync_data, anche se
+# lanci compose da un'altra cartella. Senza, un nome cartella diverso crea un volume NUOVO e vuoto
+# (database, mapping e token persi, con task e pagine duplicati alla prima sync).
+name: todoist-notion-2-sync-way
+
 services:
   sync:
     build: .
@@ -6,7 +11,8 @@ services:
     environment:
       MASTER_PASSWORD: ${MASTER_PASSWORD:?imposta MASTER_PASSWORD nel file .env (min 12 caratteri)}
     volumes:
-      - sync_data:/data
+      - sync_data:/data   # persistente: sopravvive a restart, rebuild e `docker compose down`
     restart: unless-stopped
+
 volumes:
   sync_data:

@@ -25,7 +25,8 @@ def raise_for_error(r) -> None:
 
 
 class Todoist:
-    def __init__(self, token: str, session: requests.Session | None = None):
+    def __init__(self, token: str, session: requests.Session | None = None, status_values: tuple[str, ...] = ()):
+        self.status_values = status_values  # label riservate allo status; il Type e' la prima label che non lo e'
         self.s = session or requests.Session()
         self.headers = {"Authorization": f"Bearer {token}"}
         self._inbox: str | None = None
@@ -59,11 +60,24 @@ class Todoist:
 
     def _remote(self, d: dict, in_scope: bool = True) -> Remote:
         labels = d.get("labels") or []
+        status = next((l for l in labels if l in self.status_values), None)
+        labels = [l for l in labels if l not in self.status_values]
         due = d.get("due")
         ts = d.get("updated_at") or d.get("added_at")
+        desc = (d.get("description") or "").replace("\r\n", "\n").rstrip()
         item = Item(d["content"], bool(d.get("checked")), due["date"][:10] if due else None,
-                    5 - d["priority"], labels[0] if labels else None)
+                    5 - d["priority"], labels[0] if labels else None, desc, status)
         return Remote(d["id"], item, datetime.fromisoformat(ts) if ts else EPOCH, in_scope)
+
+    def labels(self) -> list[str]:
+        """Nomi delle label dell'account: sono i valori possibili del campo Type."""
+        out, cursor = [], None
+        while True:
+            body = self._req("GET", "/labels", params={"limit": 200, "cursor": cursor}).json()
+            out += [d["name"] for d in body["results"]]
+            cursor = body.get("next_cursor")
+            if not cursor:
+                return out
 
     def list_inbox(self) -> list[Remote]:
         out, cursor = [], None
@@ -107,8 +121,10 @@ class Todoist:
         body = {"content": item.title, "project_id": self.inbox_id(), "priority": 5 - item.priority}
         if item.due:
             body["due_date"] = item.due
-        if item.type:
-            body["labels"] = [item.type]
+        if item.type or item.status:
+            body["labels"] = [l for l in (item.type, item.status) if l]
+        if item.description:
+            body["description"] = item.description
         return self._remote(self._req("POST", "/tasks", json=body).json())
 
     def update(self, task_id: str, item: Item, current: Item) -> bool:
@@ -126,10 +142,13 @@ class Todoist:
         if item.due != current.due:
             # ponytail: azzerare la scadenza con "no date" non e' documentato in API v1, verificare dal vivo
             body.update({"due_date": item.due} if item.due else {"due_string": "no date"})
-        if item.type != current.type:
-            # solo la prima label e' il type; le altre restano come sono su Todoist
+        if item.description != current.description:
+            body["description"] = item.description
+        if item.type != current.type or item.status != current.status:
+            # type = prima label non-status, status = label riservata; le altre label restano come sono su Todoist
             labels = self._req("GET", f"/tasks/{task_id}").json().get("labels") or []
-            body["labels"] = ([item.type] if item.type else []) + labels[1:]
+            rest = [l for l in labels if l not in self.status_values]
+            body["labels"] = [l for l in (item.type, item.status) if l] + rest[1:]
         if body:
             self._req("POST", f"/tasks/{task_id}", json=body)
         if item.done and not current.done:

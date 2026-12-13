@@ -5,65 +5,242 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Todoist ⇄ Notion sync</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
-  label { display: block; margin-top: .7rem; font-weight: 600; }
-  input { width: 100%; padding: .4rem; box-sizing: border-box; font: inherit; }
-  .row { display: flex; gap: 1rem; } .row > div { flex: 1; }
-  button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
-  .msg { background: #eef6ff; border: 1px solid #b9d7f5; padding: .6rem; border-radius: 4px; }
-  pre { background: #111; color: #ddd; padding: .8rem; overflow: auto; max-height: 24rem; font-size: 12px; }
-  small { color: #666; font-weight: 400; } code { background: #f1f1f1; padding: 0 .25rem; }
-  form.inline { display: inline; } li { margin-bottom: .3rem; }
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #667085; --line: #e4e7ec;
+    --accent: #2563eb; --accent-text: #fff; --ok: #12805c; --ok-bg: #e3f6ee;
+    --warn: #a15c07; --warn-bg: #fdf1dc; --err: #b42318; --err-bg: #fde8e6;
+    --code: #eef0f4; --log-bg: #0f1420; --log-text: #d7dbe5; --run: #1d4ed8; --run-bg: #e0e9ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1117; --card: #171b24; --text: #e6e9f0; --muted: #98a2b3; --line: #2a3140;
+      --accent: #5b8def; --accent-text: #0b1020; --ok: #4cc9a0; --ok-bg: #12332a;
+      --warn: #f0b755; --warn-bg: #3a2c12; --err: #f48a82; --err-bg: #3d1a17;
+      --code: #232a38; --log-bg: #090c12; --log-text: #d7dbe5; --run: #8fb0ff; --run-bg: #1b2a52;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  header { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; }
+  h1 { font-size: 1.35rem; margin: 0; letter-spacing: -.01em; }
+  h2 { font-size: .8rem; margin: 0 0 .9rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  h3 { font-size: .95rem; margin: 1.2rem 0 .2rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.2rem; }
+  .grid { display: grid; gap: 1rem; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 1rem; }
+  .cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); margin-bottom: 1rem; align-items: start; }
+  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+  .stat .v { font-size: 1.15rem; font-weight: 650; margin-top: .1rem; }
+  .stat .s { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .65rem; border-radius: 999px; font-size: .82rem; font-weight: 600; background: var(--code); color: var(--muted); }
+  .pill::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.error { background: var(--err-bg); color: var(--err); }
+  .pill.run { background: var(--run-bg); color: var(--run); } .pill.run::before { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .pill.run::before { animation: none; } }
+  .stat .v .pill { font-size: .75rem; vertical-align: middle; margin-left: .35rem; }
+  label { display: block; font-weight: 600; font-size: .88rem; margin-top: .85rem; }
+  label small { font-weight: 400; color: var(--muted); }
+  input, select { width: 100%; margin-top: .25rem; padding: .5rem .65rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  input:focus, select:focus, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
+  .interval { display: grid; grid-template-columns: 1fr 9rem; gap: .5rem; }
+  button { font: inherit; font-weight: 600; padding: .5rem 1rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .6; cursor: progress; }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.1rem; }
+  .banner { margin: 0 0 1rem; padding: .65rem .9rem; border-radius: 10px; background: var(--ok-bg); color: var(--ok); border: 1px solid var(--line); overflow-wrap: anywhere; }
+  .hint { color: var(--muted); font-size: .85rem; margin: .3rem 0 0; }
+  code { background: var(--code); padding: .05rem .35rem; border-radius: 4px; font-size: .88em; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details ol { padding-left: 1.2rem; margin: .8rem 0 0; } details li { margin-bottom: .45rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+  .chip { background: var(--code); padding: .15rem .6rem; border-radius: 999px; font-size: .85rem; font-family: ui-monospace, monospace; }
+  .loghead { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; margin-bottom: .7rem; }
+  .loghead h2 { margin: 0; } .tools { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; font-size: .85rem; color: var(--muted); }
+  .tools select { width: auto; margin: 0; padding: .25rem .5rem; } .tools label { margin: 0; font-weight: 400; display: flex; gap: .35rem; align-items: center; }
+  .tools input { width: auto; margin: 0; }
+  #log { background: var(--log-bg); color: var(--log-text); border-radius: 8px; padding: .6rem .8rem; max-height: 26rem; overflow: auto; font: 12px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .ln { white-space: pre-wrap; overflow-wrap: anywhere; } .ln time { color: #7d8799; } .ln b { display: inline-block; min-width: 3.6em; }
+  .ln.WARN b { color: #f0b755; } .ln.ERROR b { color: #f48a82; } .ln.INFO b { color: #7aa7ff; }
+  .empty { color: #7d8799; }
+  #toast { position: fixed; right: 1rem; bottom: 1rem; background: var(--text); color: var(--bg); padding: .6rem .9rem; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+  #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<h1>Todoist ⇄ Notion sync</h1>
-{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
-
-<h2>Setup</h2>
-<ol>
-  <li>Su <code>notion.so/profile/integrations</code> crea un'integrazione interna e copia il token.</li>
-  <li>Apri il database Notion, menu <code>...</code> &gt; <code>Connessioni</code> e aggiungi l'integrazione.</li>
-  <li>Dal menu <code>...</code> del database scegli "Copia link" e incollalo qui sotto (va bene anche il solo ID).</li>
-  <li>Il database deve avere queste proprietà (i nomi sono modificabili sotto):
-    <code>Name</code> (titolo), <code>Done</code> (checkbox), <code>Due</code> (data),
-    <code>Priority</code> (select con opzioni <code>P1</code>, <code>P2</code>, <code>P3</code>, <code>P4</code>),
-    <code>Type</code> (select; corrisponde alla prima label Todoist).</li>
-  <li>Token Todoist: Todoist &gt; Impostazioni &gt; Integrazioni &gt; Sviluppatore.</li>
-  <li>Salva, premi "Test connessione", poi "Sync ora". Si sincronizza solo l'Inbox; un task spostato in un progetto
-    viene scollegato e la pagina Notion resta. Le cancellazioni non vengono propagate.</li>
-</ol>
-
-<h2>Configurazione</h2>
-<form method="post" action="/config">
-  <label>Token Todoist <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.todoist_token else "non impostato" }}</small>
-    <input type="password" name="todoist_token" autocomplete="off"></label>
-  <label>Token Notion <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.notion_token else "non impostato" }}</small>
-    <input type="password" name="notion_token" autocomplete="off"></label>
-  <label>Database Notion (link o ID)
-    <input name="notion_db_id" value="{{ cfg.notion_db_id }}"></label>
-  <label>Controlla ogni (minuti)
-    <input type="number" name="interval_min" min="1" value="{{ cfg.interval_min }}"></label>
-  <div class="row">
-    <div><label>Titolo <input name="prop_title" value="{{ cfg.prop_title }}"></label></div>
-    <div><label>Done <input name="prop_done" value="{{ cfg.prop_done }}"></label></div>
-    <div><label>Scadenza <input name="prop_due" value="{{ cfg.prop_due }}"></label></div>
-    <div><label>Priorità <input name="prop_priority" value="{{ cfg.prop_priority }}"></label></div>
-    <div><label>Type <input name="prop_type" value="{{ cfg.prop_type }}"></label></div>
+<div class="wrap">
+<header>
+  <h1>Todoist ⇄ Notion sync</h1>
+  <div style="display:flex;gap:.75rem;align-items:center">
+    <span id="pill" class="pill" title="Stato della sincronizzazione">In attesa</span>
+    <button id="syncbtn" class="primary" type="button">Sync ora</button>
   </div>
-  <button type="submit">Salva</button>
-</form>
-<form class="inline" method="post" action="/test"><button>Test connessione</button></form>
-<form class="inline" method="post" action="/sync"><button>Sync ora</button></form>
+</header>
 
-<h2>Log</h2>
-<pre id="log">caricamento...</pre>
+{% if msg %}<p class="banner" role="status">{{ msg }}</p>{% endif %}
+
+<div class="grid stats">
+  <div class="card stat"><h2>Ultima sync</h2><div class="v"><span id="lastrun">mai</span><span id="lastres" class="pill" hidden></span></div><div class="s" id="lastsum">nessuna sync eseguita</div></div>
+  <div class="card stat"><h2>Prossima sync</h2><div class="v" id="nextrun">-</div><div class="s">ogni <span id="every">{{ cfg.interval_value }}{{ cfg.interval_unit }}</span></div></div>
+</div>
+
+<div class="grid cols">
+  <form class="card" method="post" action="/config">
+    <h2>Configurazione</h2>
+
+    <h3>Connessioni</h3>
+    <label>Token Todoist <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.todoist_token else "non impostato" }}</small>
+      <input type="password" name="todoist_token" autocomplete="off"></label>
+    <label>Token Notion <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.notion_token else "non impostato" }}</small>
+      <input type="password" name="notion_token" autocomplete="off"></label>
+    <label>Database Notion <small>link o ID</small>
+      <input name="notion_db_id" value="{{ cfg.notion_db_id }}" placeholder="https://www.notion.so/..."></label>
+
+    <h3>Sincronizzazione</h3>
+    <label>Controlla ogni
+      <div class="interval">
+        <input type="number" name="interval_value" min="1" value="{{ cfg.interval_value }}" required>
+        <select name="interval_unit" aria-label="Unità">
+          <option value="s" {{ "selected" if cfg.interval_unit == "s" }}>secondi</option>
+          <option value="m" {{ "selected" if cfg.interval_unit == "m" }}>minuti</option>
+          <option value="h" {{ "selected" if cfg.interval_unit == "h" }}>ore</option>
+        </select>
+      </div></label>
+    <label>Valori di status <small>label Todoist riservate = opzioni del select Notion, separate da virgola; vuoto = status disattivato</small>
+      <input name="status_values" value="{{ cfg.status_values }}" placeholder="inprogress,inwaiting"></label>
+    <p class="hint">Da 10 secondi a 24 ore. Sotto i 30 secondi puoi incontrare i limiti di richieste di Notion e Todoist.</p>
+
+    <h3>Nomi delle proprietà in Notion</h3>
+    <div class="row">
+      <label>Titolo <input name="prop_title" value="{{ cfg.prop_title }}"></label>
+      <label>Done <input name="prop_done" value="{{ cfg.prop_done }}"></label>
+      <label>Scadenza <input name="prop_due" value="{{ cfg.prop_due }}"></label>
+      <label>Priorità <input name="prop_priority" value="{{ cfg.prop_priority }}"></label>
+      <label>Type <input name="prop_type" value="{{ cfg.prop_type }}"></label>
+      <label>Status <input name="prop_status" value="{{ cfg.prop_status }}"></label>
+    </div>
+    <div class="actions">
+      <button class="primary" type="submit">Salva</button>
+      <button type="submit" formaction="/test">Test connessione</button>
+    </div>
+  </form>
+
+  <div class="grid">
+    <div class="card" id="types" data-has-token="{{ 1 if cfg.secrets_set.todoist_token else 0 }}">
+      <h2>Valori di Type disponibili</h2>
+      {% if cfg.secrets_set.todoist_token %}
+        <p class="hint" id="typesmsg" style="margin-top:0">caricamento...</p>
+        <div class="chips" id="typechips"></div>
+        <p class="hint">Il Type di un task è la sua <b>prima label</b> Todoist (escluse quelle di status). In Notion usa le stesse parole come opzioni del select <code>{{ cfg.prop_type }}</code>.</p>
+        <h3 style="margin-top:1rem">Status</h3>
+        <div class="chips" id="statuschips"></div>
+        <p class="hint">Sono label Todoist riservate: una sola per task. In Notion crea il select <code>{{ cfg.prop_status }}</code> (opzionale) con queste opzioni.</p>
+      {% else %}
+        <p class="hint" style="margin-top:0">Salva il token Todoist per vedere le label disponibili.</p>
+      {% endif %}
+    </div>
+
+    <details class="card" {{ "" if (cfg.secrets_set.todoist_token and cfg.secrets_set.notion_token and cfg.notion_db_id) else "open" }}>
+      <summary>Setup</summary>
+      <ol>
+        <li>Su <code>notion.so/profile/integrations</code> crea un'integrazione interna e copia il token.</li>
+        <li>Apri il database Notion, menu <code>...</code> &gt; <code>Connessioni</code>, e aggiungi l'integrazione.</li>
+        <li>Dal menu <code>...</code> del database scegli "Copia link" e incollalo qui (va bene anche il solo ID).</li>
+        <li>Il database deve avere: <code>Name</code> (titolo), <code>Done</code> (checkbox), <code>Due</code> (data),
+          <code>Priority</code> (select con <code>P1</code>..<code>P4</code>), <code>Type</code> (select), <code>Status</code> (select con <code>inprogress</code>, <code>inwaiting</code>; opzionale, se manca lo status non si sincronizza).</li>
+        <li>Token Todoist: Todoist &gt; Impostazioni &gt; Integrazioni &gt; Sviluppatore.</li>
+        <li>Salva, premi "Test connessione", poi "Sync ora".</li>
+      </ol>
+      <p class="hint">Si sincronizza solo l'Inbox. Un task spostato in un progetto viene scollegato e la pagina Notion resta; le cancellazioni non vengono propagate.</p>
+      <p class="hint">La <b>descrizione</b> del task è il <b>contenuto della pagina</b> Notion (testo, titoli, elenchi, to-do, citazioni). Se la pagina contiene immagini, tabelle o blocchi annidati, la descrizione viene letta ma la pagina non viene sovrascritta.</p>
+    </details>
+  </div>
+</div>
+
+<div class="card">
+  <div class="loghead">
+    <h2>Log</h2>
+    <div class="tools">
+      <select id="level" aria-label="Livello"><option value="">Tutti</option><option value="WARN">Avvisi ed errori</option><option value="ERROR">Solo errori</option></select>
+      <label><input type="checkbox" id="pause"> Pausa</label>
+    </div>
+  </div>
+  <div id="log" role="log" aria-live="off"><span class="empty">caricamento...</span></div>
+</div>
+</div>
+<div id="toast" role="status"></div>
+
 <script>
-  async function refresh() {
-    try { document.getElementById('log').textContent = await (await fetch('/logs')).text() || '(vuoto)'; } catch (e) {}
+  const $ = id => document.getElementById(id);
+  const RANK = {INFO: 0, WARN: 1, ERROR: 2};
+  let lastLogs = [], nextRun = null, running = false;
+
+  function ago(iso) {
+    const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+    if (s < 60) return s + " s fa"; if (s < 3600) return Math.round(s / 60) + " min fa";
+    if (s < 86400) return Math.round(s / 3600) + " h fa"; return Math.round(s / 86400) + " g fa";
   }
-  refresh(); setInterval(refresh, 5000);
+  function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2500); }
+
+  function renderLogs() {
+    const min = RANK[$("level").value] || 0, box = $("log"), atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+    box.replaceChildren();
+    const rows = lastLogs.filter(r => (RANK[r[1]] || 0) >= min).reverse();  // dal piu' vecchio al piu' recente
+    if (!rows.length) { const e = document.createElement("span"); e.className = "empty"; e.textContent = "nessuna riga"; box.append(e); return; }
+    for (const [ts, level, msg] of rows) {
+      const d = document.createElement("div"), t = document.createElement("time"), b = document.createElement("b");
+      d.className = "ln " + level; t.textContent = ts + " "; b.textContent = level; d.append(t, b, document.createTextNode(" " + msg)); box.append(d);
+    }
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderStatus(j) {
+    const pill = $("pill"), res = $("lastres");
+    pill.className = "pill" + (j.running ? " run" : "");  // In corso / In attesa
+    pill.textContent = j.running ? "In corso" : "In attesa";
+    $("syncbtn").disabled = j.running;
+    res.hidden = !j.last_result; res.className = "pill " + j.last_result; res.textContent = j.last_result === "ok" ? "ok" : "errore";
+    $("lastrun").textContent = j.last_run ? ago(j.last_run) : "mai";
+    $("lastsum").textContent = j.last_summary || "nessuna sync eseguita";
+    running = j.running; nextRun = j.next_run; tick();
+  }
+  function tick() {
+    if (running) { $("nextrun").textContent = "in corso"; return; }
+    if (!nextRun) { $("nextrun").textContent = "-"; return; }
+    const s = Math.round((new Date(nextRun) - Date.now()) / 1000);
+    $("nextrun").textContent = s > 0 ? "tra " + (s < 120 ? s + " s" : Math.round(s / 60) + " min") : "a breve";
+  }
+
+  async function refresh() {
+    if ($("pause").checked) return;
+    try { const j = await (await fetch("/status")).json(); lastLogs = j.logs; renderStatus(j); renderLogs(); } catch (e) {}
+  }
+
+  async function loadTypes() {
+    if ($("types").dataset.hasToken !== "1") return;
+    const msg = $("typesmsg"), chips = $("typechips");
+    try {
+      const j = await (await fetch("/types")).json();
+      chips.replaceChildren();
+      if (!j.ok) { msg.textContent = "Impossibile leggere le label: " + j.error; return; }
+      msg.textContent = j.labels.length ? j.labels.length + " label nel tuo account" : "Nessuna label nel tuo account Todoist: crea una label per usarla come Type.";
+      const fill = (box, names) => { box.replaceChildren(); for (const name of names) { const c = document.createElement("span"); c.className = "chip"; c.textContent = name; box.append(c); } };
+      fill(chips, j.labels); fill($("statuschips"), j.status);
+    } catch (e) { msg.textContent = "Impossibile leggere le label."; }
+  }
+
+  $("syncbtn").addEventListener("click", async () => {
+    const b = $("syncbtn"); b.disabled = true;  // la riabilita refresh() secondo lo stato reale
+    try {
+      const r = await fetch("/sync", {method: "POST", headers: {"Accept": "application/json"}});
+      toast(r.ok ? "Sync avviata" : "Errore: HTTP " + r.status);
+      setTimeout(refresh, 500); setTimeout(refresh, 2500);
+    } catch (e) { toast("Errore di rete"); }
+  });
+  $("level").addEventListener("change", renderLogs);
+  refresh(); loadTypes(); setInterval(refresh, 3000); setInterval(tick, 1000);
 </script>
 </body>
 </html>

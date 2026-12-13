@@ -90,3 +90,66 @@ def test_ping_401_message():
     s = FakeSession([("GET", "/projects", 401, {})])
     with pytest.raises(RuntimeError, match="token Todoist"):
         Todoist("tok", s).ping()
+
+
+def test_description_read_normalized():
+    s = FakeSession([PROJECTS, ("GET", "/tasks", 200, {"results": [task("1", description="riga1\r\nriga2\n\n")],
+                                                       "next_cursor": None})])
+    assert Todoist("tok", s).list_inbox()[0].item.description == "riga1\nriga2"
+
+
+def test_description_sent_on_update_and_create():
+    s = FakeSession([("POST", "/tasks/1", 200, task("1")), PROJECTS, ("POST", "/tasks", 200, task("2"))])
+    t = Todoist("tok", s)
+    t.update("1", Item("t", False, None, 4, None, "nuova"), Item("t", False, None, 4, None, "vecchia"))
+    assert s.calls[0][2]["json"] == {"description": "nuova"}
+    t.create(Item("t", False, None, 4, None, "desc"))
+    assert s.calls[-1][2]["json"]["description"] == "desc"
+
+
+def test_labels_paginates():
+    s = FakeSession([("GET", "/labels", 200, {"results": [{"name": "Work"}], "next_cursor": "c"}),
+                     ("GET", "/labels", 200, {"results": [{"name": "Home"}], "next_cursor": None})])
+    assert Todoist("tok", s).labels() == ["Work", "Home"]
+    assert s.calls[1][2]["params"]["cursor"] == "c"
+
+
+STATUS = ("inprogress", "inwaiting")
+
+
+def test_status_label_is_split_from_type_when_reading():
+    s = FakeSession([PROJECTS, ("GET", "/tasks", 200, {"results": [
+        task("1", labels=["Work", "inprogress", "x"]), task("2", labels=["inwaiting"]), task("3", labels=["x"])],
+        "next_cursor": None})])
+    r = Todoist("tok", s, status_values=STATUS).list_inbox()
+    assert (r[0].item.type, r[0].item.status) == ("Work", "inprogress")
+    assert (r[1].item.type, r[1].item.status) == (None, "inwaiting")
+    assert (r[2].item.type, r[2].item.status) == ("x", None)
+
+
+def test_without_status_values_labels_are_plain_types():
+    s = FakeSession([PROJECTS, ("GET", "/tasks", 200, {"results": [task("1", labels=["inprogress"])],
+                                                       "next_cursor": None})])
+    assert Todoist("tok", s).list_inbox()[0].item.type == "inprogress"
+
+
+def test_update_status_keeps_type_and_other_labels():
+    s = FakeSession([("GET", "/tasks/1", 200, task("1", labels=["Work", "inwaiting", "x"])),
+                     ("POST", "/tasks/1", 200, task("1"))])
+    cur = Item("t", False, None, 4, "Work", "", "inwaiting")
+    Todoist("tok", s, status_values=STATUS).update("1", Item("t", False, None, 4, "Work", "", "inprogress"), cur)
+    assert s.calls[1][2]["json"] == {"labels": ["Work", "inprogress", "x"]}
+
+
+def test_update_clear_status_and_change_type():
+    s = FakeSession([("GET", "/tasks/1", 200, task("1", labels=["Work", "inwaiting"])),
+                     ("POST", "/tasks/1", 200, task("1"))])
+    cur = Item("t", False, None, 4, "Work", "", "inwaiting")
+    Todoist("tok", s, status_values=STATUS).update("1", Item("t", False, None, 4, "Home", "", None), cur)
+    assert s.calls[1][2]["json"] == {"labels": ["Home"]}
+
+
+def test_create_with_type_and_status():
+    s = FakeSession([PROJECTS, ("POST", "/tasks", 200, task("2"))])
+    Todoist("tok", s, status_values=STATUS).create(Item("t", False, None, 4, "Work", "", "inwaiting"))
+    assert s.calls[-1][2]["json"]["labels"] == ["Work", "inwaiting"]

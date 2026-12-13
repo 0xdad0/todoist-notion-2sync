@@ -1,7 +1,9 @@
+import hashlib
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from app.model import Item, decide, item_hash
+from app.model import Item, decide, item_hash, parse_status_values
 
 utc = timezone.utc
 
@@ -20,3 +22,21 @@ def test_item_hash_stable_and_sensitive():
     a = Item("x", False, None, 4, None)
     assert item_hash(a) == item_hash(Item("x", False, None, 4, None))
     assert item_hash(a) != item_hash(replace(a, priority=1))
+
+
+def test_hash_ignores_description_and_matches_legacy_format():
+    legacy = hashlib.sha1(json.dumps({"title": "x", "done": False, "due": None, "priority": 4,
+                                      "type": None}, sort_keys=True).encode()).hexdigest()
+    assert item_hash(Item("x", False, None, 4, None, "una descrizione")) == legacy
+
+
+def test_status_none_keeps_legacy_hash_and_status_changes_it():
+    base = Item("x", False, None, 4, None)
+    assert item_hash(replace(base, status=None)) == item_hash(base)
+    assert item_hash(replace(base, status="inprogress")) != item_hash(base)
+    assert item_hash(replace(base, status="inprogress")) != item_hash(replace(base, status="inwaiting"))
+
+
+def test_parse_status_values():
+    assert parse_status_values(" inprogress, inwaiting ,,") == ("inprogress", "inwaiting")
+    assert parse_status_values("") == ()
