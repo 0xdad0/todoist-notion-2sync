@@ -1,0 +1,12 @@
+services:
+  sync:
+    build: .
+    ports:
+      - "8080:8080"   # 0.0.0.0: raggiungibile dalla rete, protetta da MASTER_PASSWORD
+    environment:
+      MASTER_PASSWORD: ${MASTER_PASSWORD:?imposta MASTER_PASSWORD nel file .env (min 12 caratteri)}
+    volumes:
+      - sync_data:/data
+    restart: unless-stopped
+volumes:
+  sync_data:

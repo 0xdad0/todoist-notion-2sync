@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Todoist ⇄ Notion sync</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  label { display: block; margin-top: .7rem; font-weight: 600; }
+  input { width: 100%; padding: .4rem; box-sizing: border-box; font: inherit; }
+  .row { display: flex; gap: 1rem; } .row > div { flex: 1; }
+  button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
+  .msg { background: #eef6ff; border: 1px solid #b9d7f5; padding: .6rem; border-radius: 4px; }
+  pre { background: #111; color: #ddd; padding: .8rem; overflow: auto; max-height: 24rem; font-size: 12px; }
+  small { color: #666; font-weight: 400; } code { background: #f1f1f1; padding: 0 .25rem; }
+  form.inline { display: inline; } li { margin-bottom: .3rem; }
+</style>
+</head>
+<body>
+<h1>Todoist ⇄ Notion sync</h1>
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+
+<h2>Setup</h2>
+<ol>
+  <li>Su <code>notion.so/profile/integrations</code> crea un'integrazione interna e copia il token.</li>
+  <li>Apri il database Notion, menu <code>...</code> &gt; <code>Connessioni</code> e aggiungi l'integrazione.</li>
+  <li>Dal menu <code>...</code> del database scegli "Copia link" e incollalo qui sotto (va bene anche il solo ID).</li>
+  <li>Il database deve avere queste proprietà (i nomi sono modificabili sotto):
+    <code>Name</code> (titolo), <code>Done</code> (checkbox), <code>Due</code> (data),
+    <code>Priority</code> (select con opzioni <code>P1</code>, <code>P2</code>, <code>P3</code>, <code>P4</code>),
+    <code>Type</code> (select; corrisponde alla prima label Todoist).</li>
+  <li>Token Todoist: Todoist &gt; Impostazioni &gt; Integrazioni &gt; Sviluppatore.</li>
+  <li>Salva, premi "Test connessione", poi "Sync ora". Si sincronizza solo l'Inbox; un task spostato in un progetto
+    viene scollegato e la pagina Notion resta. Le cancellazioni non vengono propagate.</li>
+</ol>
+
+<h2>Configurazione</h2>
+<form method="post" action="/config">
+  <label>Token Todoist <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.todoist_token else "non impostato" }}</small>
+    <input type="password" name="todoist_token" autocomplete="off"></label>
+  <label>Token Notion <small>{{ "impostato, lascia vuoto per non cambiarlo" if cfg.secrets_set.notion_token else "non impostato" }}</small>
+    <input type="password" name="notion_token" autocomplete="off"></label>
+  <label>Database Notion (link o ID)
+    <input name="notion_db_id" value="{{ cfg.notion_db_id }}"></label>
+  <label>Controlla ogni (minuti)
+    <input type="number" name="interval_min" min="1" value="{{ cfg.interval_min }}"></label>
+  <div class="row">
+    <div><label>Titolo <input name="prop_title" value="{{ cfg.prop_title }}"></label></div>
+    <div><label>Done <input name="prop_done" value="{{ cfg.prop_done }}"></label></div>
+    <div><label>Scadenza <input name="prop_due" value="{{ cfg.prop_due }}"></label></div>
+    <div><label>Priorità <input name="prop_priority" value="{{ cfg.prop_priority }}"></label></div>
+    <div><label>Type <input name="prop_type" value="{{ cfg.prop_type }}"></label></div>
+  </div>
+  <button type="submit">Salva</button>
+</form>
+<form class="inline" method="post" action="/test"><button>Test connessione</button></form>
+<form class="inline" method="post" action="/sync"><button>Sync ora</button></form>
+
+<h2>Log</h2>
+<pre id="log">caricamento...</pre>
+<script>
+  async function refresh() {
+    try { document.getElementById('log').textContent = await (await fetch('/logs')).text() || '(vuoto)'; } catch (e) {}
+  }
+  refresh(); setInterval(refresh, 5000);
+</script>
+</body>
+</html>
